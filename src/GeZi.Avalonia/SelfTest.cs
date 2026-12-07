@@ -217,6 +217,20 @@ namespace GeZi.Avalonia
             TryWindow("平台选择器", () => new PlatformPickerWindow());
             TryWindow("文件操作", () => new FileOpWindow());
             TryWindow("网盘凭据登录", () => new ProviderLoginWindow());
+
+            // 版本号必须真的显示出来，且与程序集一致（发布包名按程序集版本校验）
+            try
+            {
+                var mw = new MainWindow();
+                string ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+                Ok("主窗口标题含版本号（" + mw.Title + "）",
+                    ver.Length > 0 && mw.Title == "鸽子下载 v" + ver);
+                try { mw.Close(); } catch { }
+            }
+            catch (Exception ex)
+            {
+                Ok("主窗口标题含版本号（异常：" + ex.Message + "）", false);
+            }
         }
 
         /// <summary>

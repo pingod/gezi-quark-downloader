@@ -71,6 +71,7 @@
           <TextBlock Text="🕊" FontSize="22" VerticalAlignment="Center" />
           <TextBlock Text="鸽子下载" Classes="title" VerticalAlignment="Center" />
           <TextBlock Text="Linux 原生版" Classes="dim" VerticalAlignment="Center" Margin="4,2,0,0" />
+          <TextBlock x:Name="VersionText" Classes="dim" VerticalAlignment="Center" Margin="0,2,0,0" />
         </StackPanel>
 
         <TextBlock x:Name="AccountText" Grid.Column="2" Text="未登录" Classes="dim"

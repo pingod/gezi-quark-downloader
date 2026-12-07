@@ -158,6 +158,16 @@ namespace GeZi.Avalonia
             _dirBar = this.FindControl<Border>("DirBar");
             _dirPathText = this.FindControl<TextBlock>("DirPathText");
 
+            // 版本号从程序集读，别手写 —— 发布流程按 csproj 的 <Version> 校验包名，
+            // 手写的数字迟早对不上。
+            string ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
+            if (!string.IsNullOrEmpty(ver))
+            {
+                Title = "鸽子下载 v" + ver;
+                var versionText = this.FindControl<TextBlock>("VersionText");
+                if (versionText != null) versionText.Text = "v" + ver;
+            }
+
             // 按环境变量自动决定是否走代理（容器/沙箱/公司网络必需）
             if (GeZi.Core.Support.NetworkOptions.AutoDetectFromEnvironment())
             {
