@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="GeZi.Avalonia.AccountWindow"
         Title="账号管理"
-        Width="520" Height="460"
+        Width="520" Height="520"
         WindowStartupLocation="CenterOwner"
         Background="#1B1D21">
   <Window.Styles>
@@ -53,10 +53,13 @@
       </ListBox.ItemTemplate>
     </ListBox>
 
-    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-      <Button Content="扫码添加账号" Classes="accent" Click="OnAddByQrClick" />
-      <Button Content="用 Cookie 添加" Click="OnAddByCookieClick" />
-      <TextBlock x:Name="Hint" Classes="dim" VerticalAlignment="Center" FontSize="12" />
+    <StackPanel Grid.Row="2" Spacing="8" Margin="0,12,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="扫码添加账号" Classes="accent" Click="OnAddByQrClick" />
+        <Button Content="用 Cookie 添加" Click="OnAddByCookieClick" />
+        <Button Content="添加 UC / 阿里 / 迅雷" Click="OnAddProviderClick" />
+      </StackPanel>
+      <TextBlock x:Name="Hint" Classes="dim" TextWrapping="Wrap" FontSize="12" />
     </StackPanel>
   </Grid>
 </Window>

@@ -46,8 +46,19 @@ namespace GeZi.Avalonia
         /// <summary>登录 Cookie（落盘前由 Store 加密）。</summary>
         public string Cookie { get; set; } = "";
 
+        /// <summary>
+        /// 平台凭据的完整字段（阿里 refresh/access、迅雷 refreshToken/deviceId 等）。
+        /// 落盘前每个值都会单独加密；旧档案没有这个字段时为空字典。
+        /// </summary>
+        public Dictionary<string, string> Fields { get; set; } =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>最近使用时间（UTC），列表按它倒序。</summary>
         public DateTime LastUsedUtc { get; set; }
+
+        public bool HasCredential =>
+            !string.IsNullOrEmpty(Cookie)
+            || Fields.Any(kv => !string.IsNullOrWhiteSpace(kv.Value));
 
         public string DisplayName => string.IsNullOrEmpty(Nick) ? Key : Nick;
 
@@ -101,6 +112,17 @@ namespace GeZi.Avalonia
         public static void Save(string key, string nick, string cookie,
             string platform = "quark")
         {
+            Save(key, nick, platform, new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase)
+            {
+                { Providers.Cloud.CloudCredential.PrimaryKey, cookie ?? "" },
+            });
+        }
+
+        /// <summary>保存一个带完整平台字段的账号（字段值落盘前加密）。</summary>
+        public static void Save(string key, string nick, string platform,
+            IReadOnlyDictionary<string, string> fields)
+        {
             if (string.IsNullOrEmpty(key)) return;
 
             lock (Locker)
@@ -109,13 +131,27 @@ namespace GeZi.Avalonia
                 {
                     Directory.CreateDirectory(AccountsDir);
 
-                    var p = LoadRaw(ProfilePath(key, platform))
-                            ?? new AccountProfile { Key = key, Platform = platform };
-                    p.Key = key;
-                    p.Platform = platform;
-                    if (!string.IsNullOrEmpty(nick)) p.Nick = nick;
-                    p.Cookie = SecretProtector.Protect(cookie ?? "");
-                    p.LastUsedUtc = DateTime.UtcNow;
+                    string primary = "";
+                    if (fields != null)
+                        fields.TryGetValue(Providers.Cloud.CloudCredential.PrimaryKey, out primary);
+
+                    var p = new AccountProfile
+                    {
+                        Key = key,
+                        Platform = platform,
+                        Nick = nick ?? "",
+                        Cookie = SecretProtector.Protect(primary ?? ""),
+                        LastUsedUtc = DateTime.UtcNow,
+                    };
+
+                    if (fields != null)
+                    {
+                        foreach (var kv in fields)
+                        {
+                            if (string.IsNullOrEmpty(kv.Key)) continue;
+                            p.Fields[kv.Key] = SecretProtector.ProtectField(kv.Value ?? "");
+                        }
+                    }
 
                     string path = ProfilePath(key, platform);
                     string tmp = path + ".tmp";
@@ -131,6 +167,48 @@ namespace GeZi.Avalonia
                     // 存不下就算了，不影响本次登录使用
                 }
             }
+        }
+
+        /// <summary>
+        /// 令牌轮换后就地更新账号字段（由 <c>CloudCredential.FieldSink</c> 调用）。
+        /// </summary>
+        public static void UpdateFields(string key, string nick, string platform,
+            IReadOnlyDictionary<string, string> fields)
+            => Save(key, nick, platform, fields);
+
+        /// <summary>把一个账号标记为最近使用（切换非夸克账号时用）。</summary>
+        public static void Touch(string key, string platform)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            lock (Locker)
+            {
+                try
+                {
+                    string path = ProfilePath(key, platform);
+                    var p = LoadRaw(path);
+                    if (p == null) return;
+                    p.LastUsedUtc = DateTime.UtcNow;
+                    File.WriteAllText(path, JsonSerializer.Serialize(p,
+                        new JsonSerializerOptions { WriteIndented = true }));
+                }
+                catch
+                {
+                    // 时间戳写不进去不影响使用
+                }
+            }
+        }
+
+        private static void DecryptInPlace(AccountProfile p)
+        {
+            if (p == null) return;
+            p.Cookie = SecretProtector.Unprotect(p.Cookie);
+            if (p.Fields == null)
+            {
+                p.Fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                return;
+            }
+            foreach (var k in p.Fields.Keys.ToList())
+                p.Fields[k] = SecretProtector.UnprotectField(p.Fields[k]);
         }
 
         /// <summary>读取全部账号，按最近使用倒序。Cookie 已解密。</summary>
@@ -149,7 +227,10 @@ namespace GeZi.Avalonia
                     {
                         var p = LoadRaw(f);
                         if (p == null || string.IsNullOrEmpty(p.Key)) continue;
-                        p.Cookie = SecretProtector.Unprotect(p.Cookie);
+                        if (!string.IsNullOrEmpty(platform)
+                            && !string.Equals(p.Platform, platform, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        DecryptInPlace(p);
                         list.Add(p);
                     }
                 }
@@ -174,7 +255,7 @@ namespace GeZi.Avalonia
                     {
                         var p = LoadRaw(f);
                         if (p == null || string.IsNullOrEmpty(p.Key)) continue;
-                        p.Cookie = SecretProtector.Unprotect(p.Cookie);
+                        DecryptInPlace(p);
                         all.Add(p);
                     }
                 }

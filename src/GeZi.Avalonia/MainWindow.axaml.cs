@@ -391,15 +391,15 @@ namespace GeZi.Avalonia
                     return;
                 }
 
+                CloudCredential cred = BuildCredential(parsed.Platform);
+
                 // 该平台是否必须登录
-                if (parsed.Platform.ShareRequiresAccount && _client == null)
+                if (parsed.Platform.ShareRequiresAccount && !cred.IsUsable)
                 {
                     _statusText.Text = parsed.Platform.Label + " 的分享解析需要先登录（点右上角「账号」）。";
                     Log(parsed.Platform.Label + " 需要登录态才能解析分享");
                     return;
                 }
-
-                CloudCredential cred = BuildCredential(parsed.Platform);
 
                 Log("正在用 " + provider.GetType().Name + " 解析 " + parsed.Platform.Label + " 分享…");
                 var session = await provider.OpenShareAsync(parsed, cred);
@@ -462,16 +462,9 @@ namespace GeZi.Avalonia
             UpdateFileManagementButtons();
         }
 
-        /// <summary>按平台构造凭据（夸克/百度的 Cookie 来自已登录账号）。</summary>
+        /// <summary>按平台构造凭据（每种网盘取自己的账号档案）。</summary>
         private CloudCredential BuildCredential(CloudPlatform platform)
-        {
-            string cookie = _client?.CookieStr ?? "";
-            var fields = new Dictionary<string, string>
-            {
-                { CloudCredential.PrimaryKey, cookie },
-            };
-            return new CloudCredential(platform, _settings.Who ?? "", fields);
-        }
+            => BuildCredentialFor(platform);
 
         /// <summary>
         /// 加载分享内**某一个目录**的条目并刷新列表。
@@ -1372,10 +1365,22 @@ namespace GeZi.Avalonia
             // 优先级：显式切换 > 刚添加的账号 > 仅增删
             var target = win.SelectedAccount ?? win.JustAdded;
 
-            if (target != null && !string.IsNullOrEmpty(target.Cookie))
+            if (target != null && target.HasCredential)
             {
-                ApplyAccount(target.Cookie, target.DisplayName, target.Key);
-                Log("已应用账号：" + target.DisplayName);
+                if (string.Equals(target.Platform, "quark", StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyAccount(target.Cookie, target.DisplayName, target.Key);
+                    Log("已应用账号：" + target.DisplayName);
+                }
+                else
+                {
+                    // 阿里/迅雷/UC 的凭据按平台存在账号档案里，切换时只更新时间戳，
+                    // 下次打开该平台/解析分享时 BuildCredentialFor 会取到最新一条。
+                    AccountStore.Touch(target.Key, target.Platform);
+                    _accountText.Text = target.DisplayName + " · " + target.PlatformLabel;
+                    _statusText.Text = "已切换 " + target.PlatformLabel + " 账号：" + target.DisplayName;
+                    Log("已切换 " + target.PlatformLabel + " 账号：" + target.DisplayName);
+                }
             }
             else if (win.Changed)
             {
@@ -1568,24 +1573,46 @@ namespace GeZi.Avalonia
         }
 
         /// <summary>
-        /// 按平台构造凭据。
-        /// 目前所有平台的凭据都从同一个账号体系取（夸克 Cookie），
-        /// 其它平台需要各自登录 —— 这里如实反映"没有该平台凭据"。
+        /// 按平台构造凭据：优先用该平台最近使用的账号档案，
+        /// 夸克/UC 再退回当前 Quark 客户端里的 Cookie。
         /// </summary>
         private CloudCredential BuildCredentialFor(CloudPlatform platform)
         {
             var stored = AccountStore.LoadAll()
-                .FirstOrDefault(a => a.Platform == platform.Key && !string.IsNullOrEmpty(a.Cookie));
+                .FirstOrDefault(a => string.Equals(a.Platform, platform.Key,
+                    StringComparison.OrdinalIgnoreCase) && a.HasCredential);
+
+            var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (stored != null)
+                foreach (var kv in stored.Fields)
+                    fields[kv.Key] = kv.Value ?? "";
 
             string primary = stored?.Cookie ?? "";
+            if (string.IsNullOrEmpty(primary) && stored != null)
+                fields.TryGetValue(CloudCredential.PrimaryKey, out primary);
 
-            // 夸克/UC 共用同一个 Cookie（同源）
             if (string.IsNullOrEmpty(primary)
                 && (platform == CloudPlatform.Quark || platform == CloudPlatform.Uc))
                 primary = _client?.CookieStr ?? "";
 
-            return new CloudCredential(platform, stored?.DisplayName ?? _settings.Who ?? "",
-                new Dictionary<string, string> { { CloudCredential.PrimaryKey, primary } });
+            if (!string.IsNullOrEmpty(primary))
+                fields[CloudCredential.PrimaryKey] = primary;
+
+            // 迅雷 Cloud provider 按 refreshToken 字段续期。
+            if (platform == CloudPlatform.Xunlei
+                && !fields.ContainsKey("refreshToken")
+                && !string.IsNullOrEmpty(primary))
+                fields["refreshToken"] = primary;
+
+            var cred = new CloudCredential(platform,
+                stored?.DisplayName ?? _settings.Who ?? "", fields);
+
+            // 令牌轮换（阿里/迅雷）后就地落盘，避免下次启动拿旧 refresh_token。
+            if (stored != null)
+                cred.FieldSink = f => AccountStore.UpdateFields(
+                    stored.Key, stored.Nick, stored.Platform, f);
+
+            return cred;
         }
 
         private async void OnNewFolderClick(object sender, RoutedEventArgs e)

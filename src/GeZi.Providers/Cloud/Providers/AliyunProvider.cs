@@ -76,8 +76,15 @@ namespace GeZi.Providers.Cloud.Providers
             CancellationToken ct)
         {
             string refresh = credential?.Primary ?? "";
+            string provided = credential?.Secondary ?? "";
+
+            // 只有短期 access_token（手动粘贴 at:…）时也能用，约 2 小时后需要重新登录。
             if (string.IsNullOrEmpty(refresh))
+            {
+                if (!string.IsNullOrEmpty(provided))
+                    return provided;
                 throw new CloudApiException("阿里云盘：缺少 refresh_token，请重新登录");
+            }
 
             // ① 缓存命中且未过期
             lock (TokenLock)
@@ -88,7 +95,6 @@ namespace GeZi.Providers.Cloud.Providers
             }
 
             // ② 凭据里自带的 access_token（用户手动填的）也认
-            string provided = credential.Secondary;
             if (!string.IsNullOrEmpty(provided))
             {
                 lock (TokenLock)
@@ -124,11 +130,15 @@ namespace GeZi.Providers.Cloud.Providers
 
             if (!string.IsNullOrEmpty(newRefresh) && newRefresh != refresh)
             {
-                // 记录轮换后的 refresh_token，供上层保存
-                credential.WithFields(new Dictionary<string, string>
+                // 阿里每次换票都会轮换 refresh_token：必须就地写回并落盘，
+                // 否则下次启动拿旧值必然失败。access_token 只留在进程内缓存，
+                // 不落盘（它会过期，落盘后反而会被当成有效值直接使用）。
+                lock (TokenLock)
+                    TokenCache[newRefresh] = (access, DateTime.UtcNow.AddSeconds(expiresIn));
+                credential.SetFieldsInternal(new Dictionary<string, string>
                 {
-                    { CloudCredential.SecondaryKey, access },
-                    { "rotated_refresh", newRefresh },
+                    { CloudCredential.PrimaryKey, newRefresh },
+                    { CloudCredential.SecondaryKey, "" },
                 });
             }
 

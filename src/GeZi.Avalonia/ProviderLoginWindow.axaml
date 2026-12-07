@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="GeZi.Avalonia.ProviderLoginWindow"
+        Title="添加网盘账号"
+        Width="560" Height="430"
+        WindowStartupLocation="CenterOwner"
+        Background="#1B1D21">
+  <Window.Styles>
+    <Style Selector="TextBlock"><Setter Property="Foreground" Value="#E8EAED" /></Style>
+    <Style Selector="TextBlock.dim"><Setter Property="Foreground" Value="#98A0AA" /></Style>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#2A2E35" />
+      <Setter Property="Foreground" Value="#E8EAED" />
+      <Setter Property="BorderBrush" Value="#3C4148" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="14,8" />
+    </Style>
+    <Style Selector="Button.accent">
+      <Setter Property="Background" Value="#2E7CF6" />
+      <Setter Property="BorderBrush" Value="#2E7CF6" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#22262B" />
+      <Setter Property="Foreground" Value="#E8EAED" />
+      <Setter Property="BorderBrush" Value="#3C4148" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="22">
+    <TextBlock Grid.Row="0" Text="网盘" FontWeight="SemiBold" Margin="0,0,0,6" />
+    <ComboBox x:Name="PlatformBox" Grid.Row="1" HorizontalAlignment="Stretch" />
+
+    <StackPanel Grid.Row="2" Spacing="8" Margin="0,14,0,0">
+      <TextBlock x:Name="Hint" Classes="dim" TextWrapping="Wrap" FontSize="12" />
+      <TextBox x:Name="CredentialBox" AcceptsReturn="True" TextWrapping="Wrap"
+               Height="150" VerticalContentAlignment="Top" />
+      <TextBlock x:Name="Status" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" Margin="0,14,0,0">
+      <Button x:Name="LoginBtn" Content="验证并保存" Classes="accent" Click="OnLoginClick" />
+      <Button Content="取消" Click="OnCancelClick" />
+    </StackPanel>
+  </Grid>
+</Window>

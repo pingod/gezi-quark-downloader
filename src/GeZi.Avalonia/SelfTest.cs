@@ -22,6 +22,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using GeZi.Core.Api;
+using GeZi.Providers.Cloud;
 using GeZi.Providers.Quark;
 using GeZi.Providers.Qr;
 using GeZi.Providers.Shared;
@@ -133,6 +134,27 @@ namespace GeZi.Avalonia
                 Ok("保存账号并读回", mine != null && mine.Nick == "自检账号");
                 Ok("Cookie 加解密往返", mine != null && mine.Cookie == "__puus=test-cookie");
 
+                // 多网盘凭据字段（阿里/迅雷这类不是 Cookie 的）必须同样能加密往返
+                var fields = new Dictionary<string, string>
+                {
+                    { CloudCredential.PrimaryKey, "rt-secret" },
+                    { "refreshToken", "rt-secret" },
+                    { "deviceId", "dev-1" },
+                };
+                AccountStore.Save(key, "自检阿里", "aliyun", fields);
+                var aliyun = AccountStore.LoadAll()
+                    .FirstOrDefault(a => a.Key == key && a.Platform == "aliyun");
+                Ok("平台字段加解密往返", aliyun != null
+                    && aliyun.Cookie == "rt-secret"
+                    && aliyun.Fields.TryGetValue("refreshToken", out var rt) && rt == "rt-secret"
+                    && aliyun.Fields.TryGetValue("deviceId", out var dev) && dev == "dev-1");
+
+                string aliyunFile = Path.Combine(AccountStore.AccountsDir,
+                    AccountStore.SafeKey("aliyun") + "_" + AccountStore.SafeKey(key) + ".json");
+                string disk = File.Exists(aliyunFile) ? File.ReadAllText(aliyunFile) : "";
+                Ok("平台字段落盘已加密",
+                    disk.Length > 0 && !disk.Contains("rt-secret") && !disk.Contains("dev-1"));
+
                 bool deleted = AccountStore.Delete(key);
                 Ok("删除账号", deleted && AccountStore.LoadAll().All(a => a.Key != key));
             }
@@ -194,6 +216,7 @@ namespace GeZi.Avalonia
             TryWindow("悬浮小窗", () => new MiniWindow());
             TryWindow("平台选择器", () => new PlatformPickerWindow());
             TryWindow("文件操作", () => new FileOpWindow());
+            TryWindow("网盘凭据登录", () => new ProviderLoginWindow());
         }
 
         /// <summary>

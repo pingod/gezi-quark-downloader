@@ -103,7 +103,7 @@ namespace GeZi.Avalonia
             var acc = (sender as Control)?.DataContext as AccountProfile;
             if (acc == null) return;
 
-            if (AccountStore.Delete(acc.Key))
+            if (AccountStore.Delete(acc.Key, acc.Platform))
             {
                 Changed = true;
                 _hint.Text = "已删除：" + acc.DisplayName;
@@ -136,6 +136,19 @@ namespace GeZi.Avalonia
                 return;
 
             await SaveNewAccountAsync(cookie, null);
+        }
+
+        private async void OnAddProviderClick(object sender, RoutedEventArgs e)
+        {
+            var dlg = new ProviderLoginWindow();
+            bool ok = await dlg.ShowDialog<bool>(this);
+            if (!ok || dlg.Result == null)
+                return;
+
+            Changed = true;
+            Reload();
+            _hint.Text = "已添加 " + dlg.Result.PlatformLabel + " 账号："
+                + dlg.Result.DisplayName + "（打开对应网盘时生效）";
         }
 
         private async Task SaveNewAccountAsync(string cookie, string knownNick)

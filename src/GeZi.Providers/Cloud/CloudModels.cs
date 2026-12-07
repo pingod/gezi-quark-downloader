@@ -50,6 +50,12 @@ namespace GeZi.Providers.Cloud
         /// <summary>最近更新时间（UTC ticks），用于"最近使用"排序。</summary>
         public DateTime UpdatedAt { get; set; }
 
+        /// <summary>
+        /// 字段被 provider 就地更新（令牌轮换 / 补 deviceId）时的落盘回调。
+        /// 上层绑定到账号档案；不绑定时只影响本次进程内的刷新。
+        /// </summary>
+        public Action<IReadOnlyDictionary<string, string>> FieldSink { get; set; }
+
         public CloudCredential(CloudPlatform platform, string label,
             IDictionary<string, string> fields = null, DateTime? updatedAt = null)
         {
@@ -113,6 +119,8 @@ namespace GeZi.Providers.Cloud
                 if (string.IsNullOrEmpty(kv.Key)) continue;
                 _fields[kv.Key] = kv.Value ?? "";
             }
+            try { FieldSink?.Invoke(_fields); }
+            catch { /* 落盘失败不能影响本次令牌刷新 */ }
         }
 
         public override string ToString() => Platform.ShortName + ":" + Label;
