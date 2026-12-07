@@ -4,8 +4,8 @@
 > 分享链接解析、免转存直链、高并发多连接下载、边下边播、多账号管理、深色模式。
 > 基于 **.NET Framework 4.8 + WPF** 开发，第三方库固化随仓库分发（仅内嵌登录需还原 1 个 NuGet 包）。
 >
-> 当前版本 **v2.4.5** —— 界面按现代简约风整体重做，账号体系改用网盘真实 ID 识别。
-> 本版改了什么见 [RELEASE-2.4.5.md](RELEASE-2.4.5.md)。
+> 当前版本 **v2.5.3** —— 合并上游 2.4.5（界面重做、账号身份、机械盘保护），保留 Linux 原生栈。
+> 上游本版说明见 [RELEASE-2.4.5.md](RELEASE-2.4.5.md)。
 
 <p align="center">
   <img src="src/GeZi/Resources/app-logo.png" width="120" alt="鸽子下载">
