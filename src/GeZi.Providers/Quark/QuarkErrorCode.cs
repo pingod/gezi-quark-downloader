@@ -75,5 +75,13 @@ namespace GeZi.Providers.Quark
 
         /// <summary>未登录（夸克/UC 通用），同样应降级。</summary>
         public const long NotLoggedIn = 31001;
+
+        /// <summary>
+        /// 分享需要提取码（2026-11-21 实测确认）：<c>sharepage/token</c> 带空 passcode
+        /// 请求时返回 <c>status=404, code=41008, message="需要提取码"</c>。
+        /// 这是**正常业务分支**，不是故障 —— 上层应当提示用户填提取码，
+        /// 而不是报「解析失败」。
+        /// </summary>
+        public const long PasscodeRequired = 41008;
     }
 }

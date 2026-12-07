@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -38,14 +39,28 @@ namespace GeZi.Core.Support
     /// 通用约定：
     /// - 密文以 "enc:v1:" 前缀标记，用于识别与平滑迁移：
     ///   读到没有前缀的字符串 → 视为旧版明文，直接返回原文，下次保存时自动加密。
-    /// - 加解密失败一律降级为「明文原样返回 / 返回空串」，绝不因加密问题让程序起不来。
+    /// - 加密失败必须 fail-closed：宁可这次不保存，也不能把明文 Cookie 写进配置。
+    ///   解密失败返回空串，让调用方按「未登录」处理，绝不因加密问题让程序起不来。
     /// </summary>
     public static class SecretProtector
     {
+        /// <summary>加密不可用/加密失败。调用方应拒绝保存并提示用户，而不是落明文。</summary>
+        public sealed class SecretProtectionException : Exception
+        {
+            public SecretProtectionException(string message, Exception inner)
+                : base(message, inner) { }
+        }
+
         private const string Prefix = "enc:v1:";
 
         // 额外的熵，防止别的程序用无参 DPAPI 直接解出我们的数据
         private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("GeZi.Downloader.Cookie.v1");
+
+        /// <summary>
+        /// 诊断出口：Core 层没有日志设施，这里只留一个回调，由 <c>App</c> 启动时接到 GeZi.log。
+        /// <para>用它报的是「用户必须知道」的事（例如密钥文件读不出来），不是过程细节。</para>
+        /// </summary>
+        public static Action<string> DiagSink { get; set; }
 
         /// <summary>是否已加密（带我们的前缀标记）。</summary>
         public static bool IsProtected(string value)
@@ -63,14 +78,83 @@ namespace GeZi.Core.Support
         public static string ProtectField(string plain)
         {
             if (string.IsNullOrEmpty(plain)) return plain;
-            return IsProtected(plain) ? plain : Protect(plain);
+            if (IsProtected(plain)) return plain;
+
+            string hit;
+            if (TryMemo(MemoPlainToCipher, plain, out hit))
+                return hit;
+
+            string cipher = Protect(plain);
+            PutMemo(MemoPlainToCipher, plain, cipher);
+            return cipher;
         }
 
         /// <summary>字段级解密：无前缀视为旧明文原样返回；解不开返回空串（绝不返回乱码）。</summary>
         public static string UnprotectField(string stored)
         {
             if (string.IsNullOrEmpty(stored)) return stored;
-            return Unprotect(stored);
+
+            string hit;
+            if (TryMemo(MemoCipherToPlain, stored, out hit))
+                return hit;
+
+            string plain = Unprotect(stored);
+            // 解不开（空串）不入缓存：那通常是换机器/换用户，不该被缓存固定下来。
+            if (!string.IsNullOrEmpty(plain))
+                PutMemo(MemoCipherToPlain, stored, plain);
+            return plain;
+        }
+
+        /// <summary>
+        /// 字段级加解密的记忆化缓存（2026-12-04）。
+        /// <para>
+        /// 🚨 为什么需要：<c>GeZi.state.json</c> 是「Load 整份 → 改一块 → Save 整份」的模型，
+        /// 每次保存都要对 N 个未完成任务的 4 个敏感字段各做一次 DPAPI 往返
+        /// （2000 个任务 = 8000 次加密 + 8000 次解密）。单次 CryptProtectData 是几十微秒，
+        /// 一次保存就是几百毫秒，而且全压在 UI 线程上 ——
+        /// 「取完一批直链就卡死」里，签名去重只能减少调用**次数**，减不掉单次成本。
+        /// </para>
+        /// <para>
+        /// 同一明文的密文可以复用（DPAPI blob 只要求「当前用户能解开」），
+        /// 同一密文的明文更是确定的，所以两个方向都能缓存。上限 4096 条，满了整体清空 ——
+        /// 缓存只负责加速，清空的代价只是下一次保存慢回去。内存里本来就有明文
+        /// （任务对象的字段），这里不引入新的暴露面。
+        /// </para>
+        /// </summary>
+        private const int MaxMemoEntries = 4096;
+
+        private static readonly object MemoLock = new object();
+        private static readonly Dictionary<string, string> MemoPlainToCipher =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> MemoCipherToPlain =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
+        private static bool TryMemo(Dictionary<string, string> memo, string key, out string value)
+        {
+            lock (MemoLock)
+            {
+                return memo.TryGetValue(key, out value);
+            }
+        }
+
+        private static void PutMemo(Dictionary<string, string> memo, string key, string value)
+        {
+            lock (MemoLock)
+            {
+                if (memo.Count >= MaxMemoEntries)
+                    memo.Clear();
+                memo[key] = value;
+            }
+        }
+
+        /// <summary>清空记忆化缓存（自检用）。</summary>
+        public static void ClearFieldCache()
+        {
+            lock (MemoLock)
+            {
+                MemoPlainToCipher.Clear();
+                MemoCipherToPlain.Clear();
+            }
         }
 
         /// <summary>
@@ -88,10 +172,11 @@ namespace GeZi.Core.Support
                 byte[] raw = Encoding.UTF8.GetBytes(plain);
                 return Prefix + Convert.ToBase64String(ProtectRaw(raw));
             }
-            catch
+            catch (Exception ex)
             {
-                // 加密不可用（极罕见：用户配置文件损坏等）→ 保持可用性优先
-                return plain;
+                // 加密不可用（极罕见：用户配置文件损坏等）→ 拒绝保存。
+                // 绝不能 return plain：那会把“加密存储”变成事实上的明文存储。
+                throw new SecretProtectionException("加密失败，已拒绝保存明文", ex);
             }
         }
 
@@ -150,12 +235,32 @@ namespace GeZi.Core.Support
             lock (KeyLock)
             {
                 string path = KeyFilePath;
-                if (File.Exists(path))
+
+                // 🚨 文件存在就绝不覆盖：读不出来（AV 锁/权限/截断）时退回一个确定的
+                // 备用密钥，既让新数据还能保存，也保留密钥文件供人工恢复；
+                // 只有首次运行（文件不存在）才生成新密钥。
+                bool exists;
+                try { exists = File.Exists(path); }
+                catch { exists = true; }
+                if (exists)
                 {
-                    byte[] existing = File.ReadAllBytes(path);
-                    if (existing.Length >= 32)
-                        return existing;
-                    // 长度不对（被截断/手工改过）→ 重新生成，旧密文按解密失败处理
+                    try
+                    {
+                        byte[] existing = File.ReadAllBytes(path);
+                        if (existing != null && existing.Length >= 32)
+                            return existing;
+                    }
+                    catch { /* 读不出来：下面统一按「密钥不可用」处理，不覆盖 */ }
+
+                    try
+                    {
+                        DiagSink?.Invoke("[密钥] 本机密钥文件读不出来或长度不对，已退回备用密钥；"
+                            + "既有密文仍会尝试解密，文件保留未删（" + path + "）");
+                    }
+                    catch { /* 诊断回调自己抛了也不能影响加解密 */ }
+
+                    using (var sha = SHA256.Create())
+                        return sha.ComputeHash(Entropy);
                 }
 
                 byte[] key = new byte[32];
